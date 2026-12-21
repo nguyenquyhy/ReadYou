@@ -201,7 +201,6 @@ object WebViewLayout {
             allowFileAccess =
                 readingFontsPreference == ReadingFontsPreference.GoogleSans ||
                     readingFontsPreference == ReadingFontsPreference.External
-            allowFileAccessFromFileURLs = allowFileAccess
             domStorageEnabled = true
             javaScriptEnabled = true
             // Off by default: without it, target="_blank" / window.open()

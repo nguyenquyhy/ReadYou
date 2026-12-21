@@ -134,6 +134,8 @@ class FeedsViewModel @Inject constructor(
         filterStateUseCase.updateFilterState(filterState)
     }
 
+    private val accountFlow = accountService.currentAccountFlow
+
     init {
         // Pre-populate to avoid flicker, but only for current account to avoid cross-account bleed
         if (initialPersisted.isNotEmpty()) {
@@ -150,7 +152,6 @@ class FeedsViewModel @Inject constructor(
             }
             if (toPut.isNotEmpty()) _feedsUiState.value.groupsVisible.putAll(toPut)
         }
-        val accountFlow = accountService.currentAccountFlow
         viewModelScope.launch {
             accountFlow.collect { account ->
                 _feedsUiState.update { it.copy(account = account) }
