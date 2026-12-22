@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -84,6 +85,8 @@ class HorizontalScrollAwareWebView(context: Context) : WebView(context) {
     private var lastY = 0f
     private var isHorizontalGesture: Boolean? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val displayId = ContextCompat.getDisplayOrDefault(context).displayId
+    private val densityDpi = context.resources.configuration.densityDpi
     var loadedContentKey: WebViewContentKey? = null
     var onScrollSnapshotChanged: ((WebViewScrollSnapshot) -> Unit)? = null
     var onHeadlineMeasured: ((Int) -> Unit)? = null
@@ -100,6 +103,15 @@ class HorizontalScrollAwareWebView(context: Context) : WebView(context) {
     var handledScrollToTopRequest: Int = 0
     private val touchStartsInHorizontalScrollableContent = AtomicBoolean(false)
     private val touchStartsInMediaContent = AtomicBoolean(false)
+
+    /**
+     * Whether this WebView can be shown in [context]. The engine takes its page scale from the
+     * display of the context a WebView is constructed with, and swapping the base of a
+     * MutableContextWrapper afterwards does not change it.
+     */
+    fun matchesDisplay(context: Context): Boolean =
+        displayId == ContextCompat.getDisplayOrDefault(context).displayId &&
+            densityDpi == context.resources.configuration.densityDpi
 
     init {
         // Link and image gestures are sourced from native hit testing, which the

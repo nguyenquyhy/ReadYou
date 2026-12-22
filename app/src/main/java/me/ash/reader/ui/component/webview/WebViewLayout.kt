@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.webkit.JavascriptInterface
+import androidx.core.content.ContextCompat
 import me.ash.reader.infrastructure.preference.ReadingFontsPreference
 
 @Suppress("DEPRECATION")
@@ -26,10 +27,16 @@ object WebViewLayout {
         context: Context,
         readingFontsPreference: ReadingFontsPreference,
     ) {
-        if (retainedWebView != null) return
+        if (retainedWebView?.matchesDisplay(context) == true) return
+        retainedWebView?.let(::destroyRetainedWebView)
         retainedWebView =
             buildRetainedWebView(
-                context = context.applicationContext,
+                // The application context alone belongs to the default display, while the
+                // activity may be on another one, such as a desktop mode's.
+                context =
+                    context.applicationContext.createDisplayContext(
+                        ContextCompat.getDisplayOrDefault(context)
+                    ),
                 readingFontsPreference = readingFontsPreference,
             )
     }
@@ -42,7 +49,7 @@ object WebViewLayout {
         onImageClick: ((imgUrl: String, altText: String, caption: String, snapshot: ImageSnapshot?) -> Unit)? = null,
         onLinkLongPress: ((url: String, text: String, imageUrl: String?) -> Unit)? = null,
     ): HorizontalScrollAwareWebView {
-        val retained = retainedWebView
+        val retained = retainedWebView?.takeIf { it.matchesDisplay(context) }
         val webView =
             retained?.also {
                 retainedWebView = null
