@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,17 +41,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.FrameLayout
 import androidx.core.view.HapticFeedbackConstantsCompat
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import me.ash.reader.R
 import me.ash.reader.ui.component.webview.ImageSnapshot
 import me.ash.reader.ui.component.webview.LinkActionDialog
 import me.ash.reader.ui.component.webview.LinkActionData
+import me.ash.reader.ui.component.webview.LocalUnhandledPageKeyHandler
 import me.ash.reader.ui.component.webview.WebViewScrollSnapshot
 import me.ash.reader.infrastructure.android.TextToSpeechManager
 import me.ash.reader.infrastructure.compose.LocalReadingInsights
+import me.ash.reader.infrastructure.preference.LocalOpenLink
+import me.ash.reader.infrastructure.preference.LocalOpenLinkSpecificBrowser
 import me.ash.reader.infrastructure.preference.LocalReadingTextLineHeight
 import me.ash.reader.infrastructure.preference.LocalSharedContent
 import me.ash.reader.ui.ext.collectAsStateValue
+import me.ash.reader.ui.ext.openURL
 import me.ash.reader.ui.ext.showToast
 import me.ash.reader.ui.page.adaptive.ArticleListReaderViewModel
 import me.ash.reader.ui.page.adaptive.NavigationAction
@@ -71,7 +77,10 @@ fun ReadingPage(
     onNavigateToStylePage: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sharedContent = LocalSharedContent.current
+    val openLink = LocalOpenLink.current
+    val openLinkSpecificBrowser = LocalOpenLinkSpecificBrowser.current
     val readingUiState = viewModel.readingUiState.collectAsStateValue()
     val readerState = viewModel.readerStateStateFlow.collectAsStateValue()
     val contentStateKey =
@@ -194,6 +203,35 @@ fun ReadingPage(
         onLoadArticle(articleId)
     }
 
+    val isArticleUncovered =
+        !showFullScreenImageViewer && !showLinkActionDialog && !isVideoFullscreen
+
+    val shortcutHandler =
+        rememberReadingShortcutHandler(
+            enabled = isArticleUncovered && actionArticleId != null
+        ) { shortcut ->
+            val articleId = actionArticleId ?: return@rememberReadingShortcutHandler
+            when (shortcut) {
+                ReadingShortcut.NextArticle ->
+                    readerState.nextArticle?.let { loadArticle(it.articleId) }
+                ReadingShortcut.PreviousArticle ->
+                    readerState.previousArticle?.let { loadArticle(it.articleId) }
+                ReadingShortcut.ToggleRead ->
+                    if (actionsTargetDisplayed) {
+                        viewModel.updateReadStatus(articleId, !readingUiState.isRead)
+                    }
+                ReadingShortcut.ToggleStarred ->
+                    if (actionsTargetDisplayed) {
+                        viewModel.updateStarredStatus(articleId, !readingUiState.isStarred)
+                    }
+                ReadingShortcut.OpenInBrowser ->
+                    scope.launch {
+                        val link = viewModel.readingArticle(articleId)?.article?.link
+                        context.openURL(link, openLink, openLinkSpecificBrowser)
+                    }
+            }
+        }
+
     var swipeTitleLayers by remember { mutableStateOf<List<TopBarTitleLayer>>(emptyList()) }
     val topBarTitleLayers = swipeTitleLayers
 
@@ -280,6 +318,7 @@ fun ReadingPage(
             content = { paddings ->
                 if (readerState.articleId != null) {
                     CompositionLocalProvider(
+                        LocalUnhandledPageKeyHandler provides shortcutHandler,
                         LocalTextStyle provides
                             LocalTextStyle.current.run {
                                 merge(
@@ -293,10 +332,7 @@ fun ReadingPage(
                         ArticleSwipePager(
                             currentReaderState = readerState,
                             contentPadding = paddings,
-                            enabled =
-                                !showFullScreenImageViewer &&
-                                    !showLinkActionDialog &&
-                                    !isVideoFullscreen,
+                            enabled = isArticleUncovered,
                             onLoadArticle = loadArticle,
                             loadPreview = viewModel::previewReaderState,
                             loadFullPreview = viewModel::neighborFullReaderState,

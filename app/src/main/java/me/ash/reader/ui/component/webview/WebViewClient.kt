@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.net.http.SslError
 import timber.log.Timber
+import android.view.KeyEvent
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -21,6 +22,7 @@ const val INJECTION_TOKEN = "/android_asset_font/"
 class WebViewClient(
     private val context: Context,
     private val onOpenLink: (url: String) -> Unit,
+    private val onUnhandledKey: (KeyEvent) -> Boolean = { false },
 ) : WebViewClient() {
 
     /**
@@ -29,6 +31,10 @@ class WebViewClient(
      * base URL explicitly to recognise links back into the same article.
      */
     var baseUrl: String? = null
+
+    override fun onUnhandledKeyEvent(view: WebView?, event: KeyEvent?) {
+        if (event == null || !onUnhandledKey(event)) super.onUnhandledKeyEvent(view, event)
+    }
 
     override fun shouldInterceptRequest(
         view: WebView?,
