@@ -48,7 +48,7 @@ android {
         applicationId = "com.thyu.reader"
         minSdk = 26
         targetSdk = 34
-        versionCode = 96
+        versionCode = 97
         versionName = "0.16.2"
 
         buildConfigField(

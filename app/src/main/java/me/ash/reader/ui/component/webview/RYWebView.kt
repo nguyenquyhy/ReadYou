@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
 import timber.log.Timber
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -63,6 +64,13 @@ import me.ash.reader.ui.ext.formatAsString
 import me.ash.reader.ui.ext.openURL
 import me.ash.reader.ui.ext.surfaceColorAtElevation
 import me.ash.reader.ui.theme.palette.alwaysLight
+
+/**
+ * Takes the keys an article's page left unused, returning whether it consumed them. A focused
+ * WebView accepts every key and hands the unused ones to its client later, so they never reach the
+ * listeners of the views around it.
+ */
+val LocalUnhandledPageKeyHandler = compositionLocalOf<(KeyEvent) -> Boolean> { { false } }
 
 internal val LocalWebViewCreatedForTest = compositionLocalOf<((WebView) -> Unit)?> { null }
 
@@ -900,12 +908,14 @@ fun RYWebView(
     val onScrollSnapshotChangeState by rememberUpdatedState(onScrollSnapshotChange)
     val onHeadlineMeasuredState by rememberUpdatedState(onHeadlineMeasured)
     val onWebViewCreatedState by rememberUpdatedState(onWebViewCreated)
+    val onUnhandledKeyState by rememberUpdatedState(LocalUnhandledPageKeyHandler.current)
     val dynamicWebViewClient = remember(context) {
         WebViewClient(
             context = context,
             onOpenLink = { url ->
                 context.openURL(url, currentOpenLink, currentOpenLinkSpecificBrowser)
             },
+            onUnhandledKey = { onUnhandledKeyState(it) },
         )
     }
 
