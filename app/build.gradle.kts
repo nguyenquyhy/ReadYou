@@ -48,8 +48,8 @@ android {
         applicationId = "com.thyu.reader"
         minSdk = 26
         targetSdk = 34
-        versionCode = 94
-        versionName = "0.16.1"
+        versionCode = 95
+        versionName = "0.16.2"
 
         buildConfigField(
             "String",
@@ -94,7 +94,7 @@ android {
             storePassword = keyProps["storePassword"] as String?
         }
     }
-    // CI has no keystore: build unsigned and let the ci-templates release job sign.
+    // Without a keystore the build is left unsigned, so that CI can sign it in a job that runs no project code.
     val releaseSigning = signingConfigs.getByName("release").takeIf { keyProps.containsKey("storeFile") }
     lint { disable.addAll(listOf("MissingTranslation", "ExtraTranslation")) }
     buildTypes {

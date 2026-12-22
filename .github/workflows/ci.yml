@@ -6,21 +6,100 @@ on:
     tags: ['v*']
   pull_request:
 
-# ci-templates was refactored: android-gradle-app.yml -> app-android.yml.
-# Referencing @main until the template repo cuts a v1 tag; switch to @v1 then.
+permissions:
+  contents: read
+
 jobs:
-  android:
+  # Runs project code and dependencies, so it is never given the signing key.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A tampered gradle-wrapper.jar would run arbitrary code in the build.
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      # Only the github flavor, so that a release holds a single installable APK.
+      - name: Build unsigned APK
+        run: ./gradlew :app:assembleGithubRelease
+
+      # The APK's name carries the app version, so a missing file means the tag
+      # and app/build.gradle.kts disagree.
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          apk="app/build/outputs/apk/github/release/ReadYou-${GITHUB_REF_NAME#v}.apk"
+          if [ ! -f "$apk" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in app/build.gradle.kts; built: $(ls app/build/outputs/apk/github/release/*.apk)"
+            exit 1
+          fi
+
+      - name: Upload unsigned APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: app/build/outputs/apk/github/release/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  # Holds the signing key, so it checks out and runs no project code.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
     permissions:
-      contents: write  # release job publishes the GitHub Release
-    uses: johan456789/ci-templates/.github/workflows/app-android.yml@main
-    with:
-      # Build only the github flavor so a single, installable APK is produced.
-      # Qualified with :app: because ReadYou's app is a subproject (root has no Android tasks).
-      gradle_task: :app:assembleGithubRelease
-    # Signing secrets live in the `release` environment; the template's release
-    # job signs the unsigned APK, so the build itself never sees the key.
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+          path: dist
+
+      - name: Sign APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          # A PKCS12 keystore, keytool's default, has one password for both.
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the 'release' environment (Settings > Environments > release)"
+              exit 1
+            fi
+          done
+
+          keystore="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+
+          apksigner="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)/apksigner"
+          for apk in dist/*.apk; do
+            "$apksigner" sign --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+              --v4-signing-enabled false "$apk"
+            "$apksigner" verify --print-certs "$apk"
+          done
+
+      # Uploading to an existing release lets a failed run be started again.
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.apk --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
